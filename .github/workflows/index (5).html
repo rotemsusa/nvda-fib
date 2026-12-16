@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NVDA · ניתוח פיבונאצ'י</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{--bg:#131722;--panel:#1e222d;--line:#2a2e39;--text:#d1d4dc;--muted:#787b86;--up:#26a69a;--down:#ef5350;--accent:#2962ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:14px}
+  header{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px 18px;padding:12px 14px 6px}
+  h1{font-size:18px;margin:0;font-weight:600}
+  .price{font-size:22px;font-weight:600;direction:ltr}
+  .chg{direction:ltr;font-weight:500}
+  .muted{color:var(--muted);font-size:12px}
+  .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .seg{display:inline-flex;background:var(--panel);border-radius:6px;overflow:hidden}
+  button{background:var(--panel);color:var(--text);border:0;padding:6px 10px;font:inherit;cursor:pointer;border-radius:6px}
+  .seg button{border-radius:0}
+  button.on{background:var(--accent);color:#fff}
+  button:hover:not(.on){background:#2a2e39}
+  label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+  input[type=date]{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;color-scheme:dark}
+  .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+  #wrap{position:relative;height:62vh;min-height:360px;direction:ltr}
+  #chart{position:absolute;inset:0}
+  #overlay{position:absolute;inset:0;pointer-events:none}
+  #hint{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;padding:6px 12px;border-radius:6px;display:none;z-index:5;direction:rtl}
+  #msg{padding:40px;text-align:center;color:var(--muted);display:none}
+  .grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1.2fr);gap:12px;padding:12px 14px}
+  @media (max-width:720px){.grid{grid-template-columns:1fr}#wrap{height:55vh}}
+  .card{background:var(--panel);border-radius:8px;padding:12px}
+  .card h2{font-size:14px;margin:0 0 8px;font-weight:600}
+  table{width:100%;border-collapse:collapse}
+  td,th{padding:5px 6px;text-align:right;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  td.num{direction:ltr;text-align:left;font-variant-numeric:tabular-nums}
+  tr.here td{background:rgba(41,98,255,.18)}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-left:6px;vertical-align:middle}
+  .big{font-size:16px;line-height:1.6}
+  .anch{display:grid;grid-template-columns:auto 1fr auto;gap:6px 8px;align-items:center;margin-top:6px}
+  footer{padding:6px 14px 18px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>NVIDIA · NVDA</h1>
+  <span class="price" id="last">—</span>
+  <span class="chg" id="chg"></span>
+  <span class="muted" id="asof"></span>
+</header>
+
+<div class="bar">
+  <div class="seg" id="tf">
+    <button data-tf="D">יומי</button><button data-tf="W">שבועי</button><button data-tf="M" class="on">חודשי</button>
+  </div>
+  <span class="sep"></span>
+  <label><input type="checkbox" id="log"> סקאלה לוגריתמית</label>
+  <span class="sep"></span>
+  <span class="muted">עוגן לפי</span>
+  <div class="seg" id="basis">
+    <button data-b="wick" class="on">קצה הנר</button><button data-b="close">סגירה</button>
+  </div>
+  <span class="sep"></span>
+  <button id="pickLow">בחר שפל על הגרף</button>
+  <button id="pickHigh">בחר שיא על הגרף</button>
+  <button id="auto">איפוס אוטומטי</button>
+</div>
+
+<div id="wrap"><div id="chart"></div><canvas id="overlay"></canvas><div id="hint"></div></div>
+<div id="msg"></div>
+
+<div class="grid">
+  <div class="card">
+    <h2>איפה השער עכשיו</h2>
+    <div class="big" id="where">—</div>
+    <div class="anch">
+      <span>שפל</span><input type="date" id="lowDate"><span class="num" id="lowPx" style="direction:ltr"></span>
+      <span>שיא</span><input type="date" id="highDate"><span class="num" id="highPx" style="direction:ltr"></span>
+    </div>
+    <p class="muted" style="margin:10px 0 0">הרשת נמתחת מהשפל של מגמת התיקון לשיא האחרון: 0 בשיא, 1 בשפל. אפשר להזיז כל עוגן בבחירת תאריך או בלחיצה על נר בגרף.</p>
+  </div>
+  <div class="card">
+    <h2>רמות פיבונאצ'י</h2>
+    <table><thead><tr><th>רמה</th><th>מחיר</th><th>מרחק מהשער</th></tr></thead><tbody id="levels"></tbody></table>
+  </div>
+</div>
+<footer id="foot"></footer>
+
+<script>
+"use strict";
+// ---------- הגדרות ----------
+const LEVELS = [
+  {r:0,     c:'#787b86'},
+  {r:0.236, c:'#f23645'},
+  {r:0.382, c:'#ff9800'},
+  {r:0.5,   c:'#4caf50'},
+  {r:0.618, c:'#089981'},
+  {r:0.786, c:'#00bcd4'},
+  {r:1,     c:'#787b86'},
+];
+const TREND_LOW_FROM = '2022-01-01', TREND_LOW_TO = '2022-12-31';   // השפל של מגמת התיקון הנוכחית
+const FUTURE = {D:120, W:40, M:18};
+
+// ---------- פונקציות נתונים (טהורות) ----------
+function parseBars(json){
+  return json.bars.map(b=>({time:b[0],open:+b[1],high:+b[2],low:+b[3],close:+b[4],volume:+b[5]||0}));
+}
+function periodKey(dateStr, tf){
+  if (tf==='D') return dateStr;
+  if (tf==='M') return dateStr.slice(0,7);
+  const d = new Date(dateStr+'T00:00:00Z');
+  const dow = (d.getUTCDay()+6)%7;           // שני = 0
+  d.setUTCDate(d.getUTCDate()-dow);
+  return d.toISOString().slice(0,10);
+}
+function aggregate(bars, tf){
+  if (tf==='D') return bars.slice();
+  const out=[]; let cur=null, key=null;
+  for (const b of bars){
+    const k = periodKey(b.time, tf);
+    if (k!==key){ if(cur) out.push(cur); key=k; cur={time:b.time,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume,key:k}; }
+    else { cur.high=Math.max(cur.high,b.high); cur.low=Math.min(cur.low,b.low); cur.close=b.close; cur.volume+=b.volume; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function anchorVal(b, kind, basis){ return basis==='close' ? b.close : (kind==='low' ? b.low : b.high); }
+function findExtreme(bars, from, to, kind, basis){
+  let best=null;
+  for (const b of bars){
+    if (b.time<from || b.time>to) continue;
+    const v = anchorVal(b,kind,basis);
+    if (!best || (kind==='low' ? v<best.price : v>best.price)) best={time:b.time,price:v};
+  }
+  return best;
+}
+function autoAnchors(bars, basis){
+  const low = findExtreme(bars, TREND_LOW_FROM, TREND_LOW_TO, 'low', basis);
+  const high = low && findExtreme(bars, low.time, '9999-12-31', 'high', basis);
+  return {low, high};
+}
+function fibLevels(low, high){
+  const range = high - low;
+  return LEVELS.map(L=>({...L, price: high - L.r*range}));
+}
+function retracement(price, low, high){ return (high-price)/(high-low); }
+function futureTimes(lastTime, tf, n){
+  const out=[]; const d=new Date(lastTime+'T00:00:00Z');
+  while(out.length<n){
+    if (tf==='D'){ d.setUTCDate(d.getUTCDate()+1); const w=d.getUTCDay(); if(w===0||w===6) continue; }
+    else if (tf==='W') d.setUTCDate(d.getUTCDate()+7);
+    else { d.setUTCMonth(d.getUTCMonth()+1,1); }
+    out.push(d.toISOString().slice(0,10));
+  }
+  return out;
+}
+const fmt = v => v>=100 ? v.toFixed(2) : v>=10 ? v.toFixed(2) : v.toFixed(3);
+const pct = v => (v>0?'+':'') + (v*100).toFixed(1) + '%';
+const hebDate = s => s.split('-').reverse().join('.');
+
+// ---------- מצב ----------
+const S = { daily:[], tf:'M', basis:'wick', low:null, high:null, pick:null, view:[], manual:{low:false,high:false} };
+
+// ---------- גרף ----------
+let chart, candles, volume, diag, levelSeries=[];
+function buildChart(){
+  const el = document.getElementById('chart');
+  chart = LightweightCharts.createChart(el, {
+    autoSize:true,
+    layout:{background:{type:'solid',color:'#131722'},textColor:'#d1d4dc',fontFamily:'system-ui,Arial'},
+    grid:{vertLines:{color:'#1f2430'},horzLines:{color:'#1f2430'}},
+    rightPriceScale:{borderColor:'#2a2e39',scaleMargins:{top:0.08,bottom:0.2}},
+    timeScale:{borderColor:'#2a2e39',rightOffset:4},
+    crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
+    localization:{locale:'he-IL'},
+  });
+  candles = chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350',priceLineVisible:true});
+  volume = chart.addHistogramSeries({priceScaleId:'vol',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false});
+  chart.priceScale('vol').applyOptions({scaleMargins:{top:0.84,bottom:0}});
+  diag = chart.addLineSeries({color:'rgba(200,200,200,.6)',lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dashed,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false});
+  levelSeries = LEVELS.map(L=>chart.addLineSeries({color:L.c,lineWidth:1,lastValueVisible:true,priceLineVisible:false,crosshairMarkerVisible:false,title:''}));
+  chart.subscribeClick(onChartClick);
+}
+
+// תאריך של נר מצרפי -> הנר היומי הקיצוני בתוך התקופה
+function dailyInPeriod(viewBar, kind){
+  const key = periodKey(viewBar.time, S.tf);
+  const days = S.daily.filter(b=>periodKey(b.time,S.tf)===key);
+  return findExtreme(days, '0000', '9999', kind, S.basis);
+}
+function snap(dateStr, kind){
+  // מיישר תאריך שנבחר ליום מסחר קרוב
+  const b = S.daily.find(x=>x.time>=dateStr) || S.daily[S.daily.length-1];
+  return {time:b.time, price:anchorVal(b,kind,S.basis)};
+}
+
+function render(keepRange){
+  const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
+  S.view = aggregate(S.daily, S.tf);
+  const fut = futureTimes(S.view[S.view.length-1].time, S.tf, FUTURE[S.tf]);
+  candles.setData(S.view.map(b=>({time:b.time,open:b.open,high:b.high,low:b.low,close:b.close})).concat(fut.map(t=>({time:t}))));
+  volume.setData(S.view.map(b=>({time:b.time,value:b.volume,color:b.close>=b.open?'rgba(38,166,154,.35)':'rgba(239,83,80,.35)'})));
+  drawFib();
+  if (range) chart.timeScale().setVisibleLogicalRange(range);
+  else {
+    const n=S.view.length, show={D:400,W:260,M:150}[S.tf];
+    chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-show), to:n+FUTURE[S.tf]*0.35});
+  }
+}
+
+// זמן העוגן בתצוגה הנוכחית (נר מצרפי)
+function viewTime(dateStr){
+  if (S.tf==='D') return dateStr;
+  const k = periodKey(dateStr,S.tf);
+  const b = S.view.find(x=>x.key===k);
+  return b ? b.time : dateStr;
+}
+
+function drawFib(){
+  const {low, high} = S;
+  if (!low || !high){ levelSeries.forEach(s=>s.setData([])); diag.setData([]); updatePanels(); return; }
+  const lv = fibLevels(low.price, high.price);
+  const t0 = viewTime(low.time);
+  const tEnd = futureTimes(S.view[S.view.length-1].time, S.tf, FUTURE[S.tf]).pop();
+  lv.forEach((L,i)=>levelSeries[i].setData([{time:t0,value:L.price},{time:tEnd,value:L.price}]));
+  const tH = viewTime(high.time);
+  diag.setData(t0<tH ? [{time:t0,value:low.price},{time:tH,value:high.price}] : []);
+  updatePanels();
+}
+
+function updatePanels(){
+  const last = S.daily[S.daily.length-1], prev = S.daily[S.daily.length-2];
+  document.getElementById('last').textContent = '$'+fmt(last.close);
+  const ch = last.close-prev.close, chEl=document.getElementById('chg');
+  chEl.textContent = (ch>=0?'+':'')+ch.toFixed(2)+' ('+pct(ch/prev.close)+')';
+  chEl.style.color = ch>=0?'var(--up)':'var(--down)';
+  document.getElementById('asof').textContent = 'סגירה נכון ל־'+hebDate(last.time);
+  const {low,high}=S;
+  if (!low||!high) return;
+  document.getElementById('lowDate').value = low.time;
+  document.getElementById('highDate').value = high.time;
+  document.getElementById('lowPx').textContent = fmt(low.price);
+  document.getElementById('highPx').textContent = fmt(high.price);
+  const lv = fibLevels(low.price, high.price);
+  const r = retracement(last.close, low.price, high.price);
+  // הרמה העליונה והתחתונה סביב השער
+  let above=null, below=null;
+  for (const L of lv){ if (L.price>=last.close) above=L; else if(!below) below=L; }
+  let txt = 'השער <b dir="ltr">'+fmt(last.close)+'</b> ירד <b>'+((1-last.close/high.price)*100).toFixed(1)+'%</b> מהשיא, תיקון של <b dir="ltr">'+r.toFixed(3)+'</b> מהמהלך.<br>';
+  if (above && below) txt += 'הוא נמצא בין רמה <b>'+above.r+'</b> (<span dir="ltr">'+fmt(above.price)+'</span>) לרמה <b>'+below.r+'</b> (<span dir="ltr">'+fmt(below.price)+'</span>).';
+  else if (!above) txt += 'השער מעל השיא, הרשת לא בתוקף.';
+  else txt += 'השער מתחת לשפל של הרשת.';
+  document.getElementById('where').innerHTML = txt;
+  document.getElementById('levels').innerHTML = lv.map(L=>{
+    const here = (L===above || L===below) ? ' class="here"' : '';
+    return '<tr'+here+'><td><span class="dot" style="background:'+L.c+'"></span>'+L.r+'</td><td class="num">'+fmt(L.price)+'</td><td class="num">'+pct(L.price/last.close-1)+'</td></tr>';
+  }).join('');
+}
+
+// ---------- שכבת רקע: פסים ותוויות בסגנון TradingView ----------
+const ov = document.getElementById('overlay'), octx = ov.getContext('2d');
+function hexA(hex,a){const n=parseInt(hex.slice(1),16);return 'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+a+')';}
+function paintOverlay(){
+  const wrap=document.getElementById('wrap'), dpr=window.devicePixelRatio||1;
+  const w=wrap.clientWidth, h=wrap.clientHeight;
+  if (ov.width!==w*dpr || ov.height!==h*dpr){ ov.width=w*dpr; ov.height=h*dpr; ov.style.width=w+'px'; ov.style.height=h+'px'; }
+  octx.setTransform(dpr,0,0,dpr,0,0); octx.clearRect(0,0,w,h);
+  if (!chart || !S.low || !S.high) return;
+  const ts=chart.timeScale(), paneW = ts.width();
+  let x0 = ts.timeToCoordinate(viewTime(S.low.time));
+  if (x0===null){ const r=ts.getVisibleRange(); x0 = (r && r.from > viewTime(S.low.time)) ? 0 : null; }
+  if (x0===null) return;
+  x0=Math.max(0,x0);
+  const lv=fibLevels(S.low.price,S.high.price);
+  const ys=lv.map(L=>candles.priceToCoordinate(L.price));
+  octx.save(); octx.beginPath(); octx.rect(0,0,paneW,h-ts.height()); octx.clip();
+  for (let i=0;i<lv.length-1;i++){
+    if (ys[i]===null||ys[i+1]===null) continue;
+    octx.fillStyle=hexA(lv[i+1].c,0.10);
+    octx.fillRect(x0,Math.min(ys[i],ys[i+1]),paneW-x0,Math.abs(ys[i+1]-ys[i]));
+  }
+  octx.font='11px system-ui,Arial'; octx.textBaseline='bottom';
+  lv.forEach((L,i)=>{ if(ys[i]===null) return; octx.fillStyle=L.c; octx.fillText(L.r+' ('+fmt(L.price)+')', x0+4, ys[i]-2); });
+  octx.restore();
+}
+(function loop(){ paintOverlay(); requestAnimationFrame(loop); })();
+
+// ---------- אינטראקציה ----------
+function setHint(t){ const h=document.getElementById('hint'); h.textContent=t||''; h.style.display=t?'block':'none'; }
+function onChartClick(p){
+  if (!S.pick || !p.time) return;
+  const vb = S.view.find(b=>b.time===p.time);
+  if (!vb) return;
+  const a = dailyInPeriod(vb, S.pick);
+  if (a){ S[S.pick]=a; S.manual[S.pick]=true; }
+  S.pick=null; setHint(''); drawFib();
+}
+document.getElementById('pickLow').onclick=()=>{S.pick='low'; setHint('לחץ על הנר של השפל');};
+document.getElementById('pickHigh').onclick=()=>{S.pick='high'; setHint('לחץ על הנר של השיא');};
+document.getElementById('auto').onclick=()=>{S.manual={low:false,high:false}; Object.assign(S, autoAnchors(S.daily,S.basis)); drawFib();};
+document.getElementById('lowDate').onchange=e=>{ if(e.target.value){S.low=snap(e.target.value,'low'); S.manual.low=true; drawFib();} };
+document.getElementById('highDate').onchange=e=>{ if(e.target.value){S.high=snap(e.target.value,'high'); S.manual.high=true; drawFib();} };
+document.getElementById('log').onchange=e=>chart.priceScale('right').applyOptions({mode:e.target.checked?LightweightCharts.PriceScaleMode.Logarithmic:LightweightCharts.PriceScaleMode.Normal});
+document.querySelectorAll('#tf button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#tf button').forEach(x=>x.classList.toggle('on',x===b));
+  S.tf=b.dataset.tf; render(false);
+});
+document.querySelectorAll('#basis button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#basis button').forEach(x=>x.classList.toggle('on',x===b));
+  S.basis=b.dataset.b;
+  // עוגן אוטומטי מחושב מחדש; עוגן שנבחר ידנית שומר על התאריך שלו
+  const d=t=>S.daily.find(x=>x.time===t), auto=autoAnchors(S.daily,S.basis);
+  S.low = S.manual.low ? {time:S.low.time,price:anchorVal(d(S.low.time),'low',S.basis)} : auto.low;
+  S.high = S.manual.high ? {time:S.high.time,price:anchorVal(d(S.high.time),'high',S.basis)}
+         : findExtreme(S.daily, S.low.time, '9999-12-31', 'high', S.basis);
+  drawFib();
+});
+
+// ---------- טעינה ----------
+async function init(){
+  try{
+    const r = await fetch('data.json?v='+Date.now(), {cache:'no-store'});
+    if (!r.ok) throw new Error('no data');
+    const j = await r.json();
+    S.daily = parseBars(j);
+    document.getElementById('foot').textContent = 'מקור נתונים: '+(j.source||'')+' · עודכן '+(j.updated||'').replace('T',' ').replace('Z',' UTC')+' · מחירים מותאמים לפיצולים. אין לראות בדף זה המלצת השקעה.';
+  }catch(e){
+    document.getElementById('wrap').style.display='none';
+    const m=document.getElementById('msg'); m.style.display='block';
+    m.textContent='הנתונים עדיין לא נטענו. העדכון היומי ייצור אותם בדקות הקרובות.';
+    return;
+  }
+  buildChart();
+  Object.assign(S, autoAnchors(S.daily, S.basis));
+  render(false);
+}
+init();
+</script>
+</body>
+</html>
